@@ -16,6 +16,9 @@
   its next safe restart; no restart was made because its sessions are in memory.
   Authentication still needs a successful owner-assisted repair and fresh
   agenda/worker verification. Do not repeatedly trigger Microsoft codes.
+- The 20:52 scheduled worker stopped at the verification latch without entering
+  an SMS stage. One explicit headless repair immediately reached Microsoft's
+  verification-method error without requesting a code; the latch remains set.
 - 76 focused auth, health, context and phone API tests passed with synthetic
   sessions; this is not evidence of a successful live sign-in or booking.
 
