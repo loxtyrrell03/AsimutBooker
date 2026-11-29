@@ -1,9 +1,9 @@
 ## 2026-11-29 repeated verification recovery
 
 - The saved Asimut session stopped authenticating on 14 November. Scheduled
-  workers continued every five minutes; a 30-minute transient cooldown allowed
+  workers continued every five minutes. A 30-minute transient cooldown allowed
   repeated SMS requests and post-code timeouts. The exact Microsoft handoff
-  failure remains unproven; do not claim a refreshed session or booking.
+  failure remains unproven.
 - Persist a verification latch before requesting or consuming an SMS. A failed
   or interrupted attempt needs explicit login repair; successful authenticated
   session reuse or recovery clears it. Ordinary pre-verification transient
@@ -14,16 +14,24 @@
   Fresh worker processes load the fix. The existing phone server predates the
   new latch category and may show an unreadable authentication health card until
   its next safe restart; no restart was made because its sessions are in memory.
-  Authentication still needs a successful owner-assisted repair and fresh
-  agenda/worker verification. Do not repeatedly trigger Microsoft codes.
+  Let the owner complete a fresh interactive sign-in when Microsoft rejects
+  the configured verification method. Avoid repeated requests for codes.
 - The 20:52 scheduled worker stopped at the verification latch without entering
   an SMS stage. One explicit headless repair immediately reached Microsoft's
-  verification-method error without requesting a code; the latch remains set.
+  verification-method error without requesting a code. The latch held until
+  the owner completed sign-in.
 - Visible owner-assisted `--setup-login` now saves state and clears the latch
   only after `page_is_authenticated` proves the Asimut shell; merely remaining
-  on the Asimut origin is insufficient. Synthetic checks cover both outcomes.
-- 76 focused auth, health, context and phone API tests passed with synthetic
-  sessions; this is not evidence of a successful live sign-in or booking.
+  on the Asimut origin is insufficient. The 76 focused authentication, health,
+  context and phone API tests passed using synthetic sessions.
+- On 29 November owner-assisted sign-in succeeded in a fresh Booker-only Edge
+  context opened directly at the College agenda. A separate headless Chromium
+  context using only that app session reached the authenticated agenda before
+  Booker's atomic state save and latch clear. A subsequent canonical plan-only
+  worker independently reused the saved state, refreshed live room eligibility
+  and the complete agenda with zero advance credit. Both the read-only plan
+  and the regular 21:22 worker's dated `FREE_HORIZON_CHECK` reported a 07:30
+  opening for the following morning. Future edge Saves need their own receipts.
 
 ## 2026-11-17 saved-session SMS recovery
 
