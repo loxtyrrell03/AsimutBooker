@@ -39,6 +39,7 @@ class _MemoryCircuitBreaker:
         self.clears = 0
         self.credential_rejections = 0
         self.transient_failures = 0
+        self.verification_attempts = 0
 
     def ensure_retry_allowed(self, *, explicit_retry=False):
         self.checked.append(explicit_retry)
@@ -56,6 +57,10 @@ class _MemoryCircuitBreaker:
     def record_transient_failure(self):
         self.blocked = True
         self.transient_failures += 1
+
+    def record_verification_attempt(self):
+        self.blocked = True
+        self.verification_attempts += 1
 
 
 class _CountLocator:
@@ -358,6 +363,16 @@ class _SmsTransitionPage(_PasswordOtpFlowPage):
 
 
 class SmsBridgeClientTests(unittest.TestCase):
+    def test_wait_for_code_rejects_old_or_untimestamped_bridge_messages(self):
+        client = SmsBridgeClient()
+        client._get_json = mock.Mock(side_effect=[
+            {"available": True, "code": "111111", "receivedAt": 99},
+            {"available": True, "code": "222222"},
+            {"available": True, "code": "333333", "receivedAt": 101},
+        ])
+        with mock.patch("asimut_auth.time.sleep"):
+            self.assertEqual(client.wait_for_code(timeout_seconds=1, not_before=100), "333333")
+
     def test_health_uses_only_exact_ok_status(self):
         client = SmsBridgeClient()
         with mock.patch(
@@ -873,6 +888,74 @@ class AuthObservabilityAndPageSelectionTests(unittest.TestCase):
 
 
 class AuthRecoveryCircuitBreakerTests(unittest.TestCase):
+    def test_failed_sms_attempt_latches_before_request_and_blocks_next_run(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "auth.json"
+            circuit = AuthRecoveryCircuitBreaker(path)
+            page = _SmsTransitionPage(verification_error=True)
+            bridge = mock.Mock()
+            with self.assertRaisesRegex(AutonomousLoginError, "could not complete identity verification"):
+                ensure_asimut_session(
+                    page,
+                    credential_reader=lambda: StoredCredential("student@example.invalid", "password"),
+                    sms_bridge=bridge,
+                    timeout_seconds=1,
+                    telemetry_writer=mock.Mock(),
+                    circuit_breaker=circuit,
+                )
+            self.assertEqual(page.clicks.count("sms-option"), 1)
+            self.assertEqual(json.loads(path.read_text())["category"], "verification")
+            next_page = _SmsTransitionPage()
+            with self.assertRaisesRegex(AutonomousLoginError, "verification attempt"):
+                ensure_asimut_session(
+                    next_page,
+                    credential_reader=mock.Mock(),
+                    sms_bridge=bridge,
+                    timeout_seconds=1,
+                    telemetry_writer=mock.Mock(),
+                    circuit_breaker=circuit,
+                )
+            self.assertNotIn("sms-option", next_page.clicks)
+
+    def test_sms_request_is_latched_before_click_even_if_click_fails(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "auth.json"
+            circuit = AuthRecoveryCircuitBreaker(path)
+            original_click = _SmsTransitionLocator.click
+
+            def fail_sms_click(locator, **kwargs):
+                if locator.kind == "sms-option":
+                    self.assertEqual(json.loads(path.read_text())["category"], "verification")
+                    raise RuntimeError("interrupted")
+                return original_click(locator, **kwargs)
+
+            with mock.patch.object(_SmsTransitionLocator, "click", fail_sms_click):
+                with self.assertRaises(AutonomousLoginError):
+                    ensure_asimut_session(
+                        _SmsTransitionPage(),
+                        credential_reader=lambda: StoredCredential("student@example.invalid", "password"),
+                        sms_bridge=mock.Mock(),
+                        timeout_seconds=1,
+                        telemetry_writer=mock.Mock(),
+                        circuit_breaker=circuit,
+                    )
+            self.assertEqual(json.loads(path.read_text())["category"], "verification")
+
+
+    def test_verification_latch_survives_time_and_transient_failures(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            now = [1000.0]
+            path = Path(temp_dir) / "auth.json"
+            circuit = AuthRecoveryCircuitBreaker(path, clock=lambda: now[0])
+            circuit.record_verification_attempt()
+            circuit.record_transient_failure()
+            now[0] += 365 * 24 * 60 * 60
+            with self.assertRaisesRegex(AutonomousLoginError, "verification attempt"):
+                circuit.ensure_retry_allowed()
+            circuit.ensure_retry_allowed(explicit_retry=True)
+            circuit.clear()
+            circuit.ensure_retry_allowed()
+
     def test_transient_cooldown_expires_and_document_contains_no_canaries(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             now = [1000.0]

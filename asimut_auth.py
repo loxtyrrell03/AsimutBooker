@@ -74,6 +74,7 @@ class AuthRecoveryCircuitBreaker:
     _BLOCKED = "blocked"
     _CREDENTIAL = "credential"
     _TRANSIENT = "transient"
+    _VERIFICATION = "verification"
 
     def __init__(
         self,
@@ -118,11 +119,12 @@ class AuthRecoveryCircuitBreaker:
         if status != self._BLOCKED or document.get("category") not in (
             self._CREDENTIAL,
             self._TRANSIENT,
+            self._VERIFICATION,
         ):
             raise AutonomousLoginError(
                 "The autonomous-login retry state is invalid; run an explicit login repair"
             ) from None
-        if document["category"] == self._CREDENTIAL:
+        if document["category"] in (self._CREDENTIAL, self._VERIFICATION):
             if set(document) != {"version", "status", "category"}:
                 raise AutonomousLoginError(
                     "The autonomous-login retry state is invalid; run an explicit login repair"
@@ -163,6 +165,11 @@ class AuthRecoveryCircuitBreaker:
                         "Autonomous login is paused after the stored login was rejected; "
                         "update the secure login or run an explicit login repair"
                     )
+                if document["category"] == self._VERIFICATION:
+                    raise _AuthCircuitOpenError(
+                        "Autonomous login is paused after a verification attempt; "
+                        "use Check / Repair Login to try once after resolving it"
+                    )
                 if float(document["retry_after"]) > self.clock():
                     raise _AuthCircuitOpenError(
                         "Autonomous login is temporarily paused after a verification or "
@@ -195,14 +202,14 @@ class AuthRecoveryCircuitBreaker:
             ) from None
 
     def record_transient_failure(self) -> None:
-        """Apply a bounded cooldown without weakening a credential rejection latch."""
+        """Apply a bounded cooldown without weakening a persistent latch."""
 
         try:
             with InterProcessFileLock(self._lock_path):
                 current = self._load_locked()
                 if (
                     current.get("status") == self._BLOCKED
-                    and current.get("category") == self._CREDENTIAL
+                    and current.get("category") in (self._CREDENTIAL, self._VERIFICATION)
                 ):
                     return
                 self._write_locked(
@@ -213,6 +220,28 @@ class AuthRecoveryCircuitBreaker:
                         "retry_after": self.clock() + self.transient_backoff_seconds,
                     }
                 )
+        except AutonomousLoginError:
+            raise
+        except (OSError, SettingsError):
+            raise AutonomousLoginError(
+                "The autonomous-login retry state could not be saved safely"
+            ) from None
+
+    def record_verification_attempt(self) -> None:
+        """Latch before a verification request, including if the worker is interrupted."""
+        try:
+            with InterProcessFileLock(self._lock_path):
+                current = self._load_locked()
+                if (
+                    current.get("status") == self._BLOCKED
+                    and current.get("category") == self._CREDENTIAL
+                ):
+                    return
+                self._write_locked({
+                    "version": self._VERSION,
+                    "status": self._BLOCKED,
+                    "category": self._VERIFICATION,
+                })
         except AutonomousLoginError:
             raise
         except (OSError, SettingsError):
@@ -513,13 +542,20 @@ class SmsBridgeClient:
             time.sleep(0.5)
         raise AutonomousLoginError("The RWCMD SMS bridge did not become healthy")
 
-    def wait_for_code(self, timeout_seconds: float = 25) -> str:
+    def wait_for_code(self, timeout_seconds: float = 25, *, not_before: float | None = None) -> str:
         deadline = time.monotonic() + timeout_seconds
         while time.monotonic() < deadline:
             try:
                 payload = self._get_json("/latest")
                 code = str(payload.get("code", ""))
-                if payload.get("available") and _CODE_PATTERN.fullmatch(code):
+                received_at = payload.get("receivedAt")
+                fresh = not_before is None or (
+                    not isinstance(received_at, bool)
+                    and isinstance(received_at, (int, float))
+                    and math.isfinite(received_at)
+                    and received_at >= not_before
+                )
+                if payload.get("available") and fresh and _CODE_PATTERN.fullmatch(code):
                     return code
             except (OSError, ValueError, urllib.error.URLError, json.JSONDecodeError):
                 pass
@@ -966,6 +1002,7 @@ def ensure_asimut_session(
     """
 
     sms_bridge = sms_bridge or SmsBridgeClient()
+    verification_not_before = time.time()
     started_at = time.monotonic()
     deadline = started_at + timeout_seconds
     telemetry = _AuthTelemetry(started_at, deadline, telemetry_writer)
@@ -1055,6 +1092,13 @@ def ensure_asimut_session(
     code_submitted_at = None
     used_sms = False
     failure_recorded = False
+    verification_latched = False
+
+    def latch_verification():
+        nonlocal verification_latched
+        if not verification_latched:
+            circuit_breaker.record_verification_attempt()
+            verification_latched = True
 
     try:
         while time.monotonic() < deadline:
@@ -1156,6 +1200,7 @@ def ensure_asimut_session(
             )
             if code_input is None and _verification_failure_is_visible(page):
                 telemetry.report(page, "verification-error")
+                latch_verification()
                 raise AutonomousLoginError(
                     "Microsoft could not complete identity verification; its "
                     "verification-method page reports an error. An explicit login "
@@ -1163,6 +1208,7 @@ def ensure_asimut_session(
                 )
             if code_input is not None:
                 telemetry.report(page, "otp")
+                latch_verification()
                 if code_submitted:
                     if (
                         time.monotonic() - code_submitted_at
@@ -1180,7 +1226,8 @@ def ensure_asimut_session(
                         )
                         sms_ready = True
                     code = sms_bridge.wait_for_code(
-                        timeout_seconds=min(25, max(0.1, deadline - time.monotonic()))
+                        timeout_seconds=min(25, max(0.1, deadline - time.monotonic())),
+                        not_before=verification_not_before,
                     )
                     try:
                         _fill_sensitive(
@@ -1349,6 +1396,8 @@ def ensure_asimut_session(
                     timeout_seconds=min(12, max(0.1, deadline - time.monotonic()))
                 )
                 sms_ready = True
+                latch_verification()
+                verification_not_before = time.time()
                 _click_action(
                     sms_option,
                     active_page=page,

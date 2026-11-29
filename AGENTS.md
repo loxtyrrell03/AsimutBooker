@@ -1,3 +1,24 @@
+## 2026-11-29 repeated verification recovery
+
+- The saved Asimut session stopped authenticating on 14 November. Scheduled
+  workers continued every five minutes; a 30-minute transient cooldown allowed
+  repeated SMS requests and post-code timeouts. The exact Microsoft handoff
+  failure remains unproven; do not claim a refreshed session or booking.
+- Persist a verification latch before requesting or consuming an SMS. A failed
+  or interrupted attempt needs explicit login repair; successful authenticated
+  session reuse or recovery clears it. Ordinary pre-verification transient
+  failures retain their cooldown. The SMS bridge's receivedAt must be at least
+  the current sign-in/request time, so an older pending code is not submitted.
+- On 29 November the current verification latch was applied without changing
+  the recurring task, settings, credentials, browser state or phone service.
+  Fresh worker processes load the fix. The existing phone server predates the
+  new latch category and may show an unreadable authentication health card until
+  its next safe restart; no restart was made because its sessions are in memory.
+  Authentication still needs a successful owner-assisted repair and fresh
+  agenda/worker verification. Do not repeatedly trigger Microsoft codes.
+- 76 focused auth, health, context and phone API tests passed with synthetic
+  sessions; this is not evidence of a successful live sign-in or booking.
+
 ## 2026-11-17 saved-session SMS recovery
 
 - Saved Playwright state remains the first authentication path. Fresh workers

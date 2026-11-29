@@ -224,6 +224,13 @@ class HealthStatusTests(unittest.TestCase):
         self.assertEqual(item.state, "warn")
         self.assertIn("active", item.headline)
 
+    def test_verification_block_requires_attention(self):
+        path = self.root / "auth.json"
+        write_json(path, {"version": 1, "status": "blocked", "category": "verification"})
+        item = inspect_auth_cooldown(path, clock=CLOCK)
+        self.assertEqual(item.state, "error")
+        self.assertIn("verification", item.headline)
+
     def test_expired_auth_cooldown_is_read_only_byte_for_byte(self):
         path = self.root / "auth.json"
         original = write_json(

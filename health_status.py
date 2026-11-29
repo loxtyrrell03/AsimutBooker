@@ -349,10 +349,23 @@ def inspect_auth_cooldown(
             "Autonomous login retries are ready",
             "No authentication recovery cooldown is active.",
         )
-    if status != "blocked" or document.get("category") not in {"credential", "transient"}:
+    if status != "blocked" or document.get("category") not in {
+        "credential", "transient", "verification"
+    }:
         raise HealthStatusError("Authentication cooldown state is invalid")
 
     category = document["category"]
+    if category == "verification":
+        if set(document) != {"version", "status", "category"}:
+            raise HealthStatusError("Verification authentication state has unexpected fields")
+        return HealthItem(
+            "auth_cooldown",
+            "Authentication recovery",
+            "error",
+            "Login verification needs attention",
+            "Automatic verification retries are paused. Use Check / Repair Login "
+            "after resolving the sign-in issue.",
+        )
     if category == "credential":
         if set(document) != {"version", "status", "category"}:
             raise HealthStatusError("Credential authentication state has unexpected fields")
