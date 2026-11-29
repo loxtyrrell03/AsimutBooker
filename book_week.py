@@ -1673,36 +1673,15 @@ def setup_login(timeout_seconds=600):
         page.goto(ASIMUT_BASE_URL, wait_until="domcontentloaded", timeout=60000)
 
         deadline = time.monotonic() + timeout_seconds
-        returned_to_asimut_at = {}
         while time.monotonic() < deadline:
             live_pages = [candidate for candidate in context.pages if not candidate.is_closed()]
             if not live_pages:
                 break
-            now_monotonic = time.monotonic()
             for candidate in live_pages:
-                candidate_key = id(candidate)
                 if page_is_authenticated(candidate):
                     persist_storage_state(context)
                     clear_auth_recovery_block()
                     print(f"Login saved successfully: {state_file}")
-                    context.close()
-                    browser.close()
-                    return 0
-                if not page_is_asimut_origin(candidate):
-                    returned_to_asimut_at.pop(candidate_key, None)
-                    continue
-                first_seen = returned_to_asimut_at.setdefault(
-                    candidate_key,
-                    now_monotonic,
-                )
-                if now_monotonic - first_seen >= 3:
-                    # Asimut's custom element names can change independently of
-                    # this client. A stable exact RWCMD Asimut HTTPS origin is
-                    # sufficient to persist a candidate session; --check-only
-                    # then proves the authenticated agenda and room grids before
-                    # any mutation.
-                    persist_storage_state(context)
-                    print(f"Login returned to Asimut and was saved: {state_file}")
                     context.close()
                     browser.close()
                     return 0

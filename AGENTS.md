@@ -19,6 +19,9 @@
 - The 20:52 scheduled worker stopped at the verification latch without entering
   an SMS stage. One explicit headless repair immediately reached Microsoft's
   verification-method error without requesting a code; the latch remains set.
+- Visible owner-assisted `--setup-login` now saves state and clears the latch
+  only after `page_is_authenticated` proves the Asimut shell; merely remaining
+  on the Asimut origin is insufficient. Synthetic checks cover both outcomes.
 - 76 focused auth, health, context and phone API tests passed with synthetic
   sessions; this is not evidence of a successful live sign-in or booking.
 

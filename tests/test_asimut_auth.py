@@ -437,6 +437,32 @@ class CredentialInputValidationTests(unittest.TestCase):
 
 
 class SessionFirstTests(unittest.TestCase):
+    def test_visible_setup_saves_only_after_authenticated_shell(self):
+        for authenticated in (False, True):
+            with self.subTest(authenticated=authenticated), tempfile.TemporaryDirectory() as temp_dir:
+                page = mock.Mock()
+                page.is_closed.return_value = False
+                context = mock.Mock()
+                context.pages = [page]
+                context.new_page.return_value = page
+                browser = mock.Mock()
+                browser.new_context.return_value = context
+                playwright = mock.Mock()
+                playwright.chromium.launch.return_value = browser
+                manager = mock.MagicMock()
+                manager.__enter__.return_value = playwright
+                with mock.patch.object(book_week, "state_file", Path(temp_dir) / "state.json"), \
+                     mock.patch.object(book_week, "sync_playwright", return_value=manager), \
+                     mock.patch.object(book_week, "page_is_authenticated", return_value=authenticated), \
+                     mock.patch.object(book_week, "persist_storage_state") as persist, \
+                     mock.patch.object(book_week, "clear_auth_recovery_block") as clear, \
+                     mock.patch.object(book_week.time, "sleep"), \
+                     mock.patch.object(book_week.time, "monotonic", side_effect=[0, 1, 5]):
+                    result = book_week.setup_login(timeout_seconds=4)
+                self.assertEqual(result, 0 if authenticated else 2)
+                self.assertEqual(persist.call_count, int(authenticated))
+                self.assertEqual(clear.call_count, int(authenticated))
+
     def test_valid_saved_session_never_reads_the_password_or_sms_bridge(self):
         page = _SessionPage(authenticated=True)
         credential_reader = mock.Mock()
