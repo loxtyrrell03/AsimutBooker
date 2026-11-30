@@ -31,7 +31,12 @@
   worker independently reused the saved state, refreshed live room eligibility
   and the complete agenda with zero advance credit. Both the read-only plan
   and the regular 21:22 worker's dated `FREE_HORIZON_CHECK` reported a 07:30
-  opening for the following morning. Future edge Saves need their own receipts.
+  opening for the following morning.
+- On 30 November ordinary scheduled workers reused that session and completed
+  a live free-window create at 07:30 with zero advance credit. The 07:45 and
+  08:00 workers each extended the same event by 15 minutes. Each operation has
+  a verified receipt and appears in a newer complete agenda. For future
+  investigations, compare the receipt and agenda event IDs and end times.
 
 ## 2026-11-17 saved-session SMS recovery
 
