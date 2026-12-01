@@ -1,3 +1,21 @@
+## 2026-12-01 faster weekly plan discovery
+
+- Weekly advance/display discovery opens the canonical overview once, then
+  navigates from the previously verified date. An eight-date scan now uses
+  seven forward steps instead of resetting and walking 28 steps. Every date
+  still passes the existing exact-date and complete-room-grid checks. Mutation
+  attempts independently reopen their date after edits or agenda reads.
+- All 69 focused advance/runtime/preference-dispatch tests pass. An owned live
+  read-only plan refresh completed in 35.28 seconds and logged seven one-day
+  steps; authentication, ownership waits and network speed still affect time.
+  Fresh workers load this source without a phone or Tempo restart.
+- Tempo's accepted opportunity windows can temporarily retain an older strict
+  start after a Booker save. Compare the current dated preference with the
+  accepted coordination revision; automatic Tempo planning normally republishes
+  it on its next check. A changed coordination fingerprint invalidates the old
+  display plan until the next normal refresh. Never bypass accepted task/busy
+  constraints or describe a forecast as a reservation.
+
 ## 2026-11-29 repeated verification recovery
 
 - The saved Asimut session stopped authenticating on 14 November. Scheduled

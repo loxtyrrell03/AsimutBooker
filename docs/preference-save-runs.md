@@ -47,6 +47,16 @@ watches local snapshot files while My Week is visible; the phone polls the local
 snapshot while a preference check is queued/running. Neither watcher performs
 ASIMUT scans. Failed refreshes retain the old plan and allow explicit retry.
 
+Weekly grid discovery visits dates in sequence, retaining only the verified
+calendar position during that uninterrupted scan. It opens the overview once
+instead of reopening today for every future date. Exact date and complete grid
+validation still run, and action-time checks independently reopen their date.
+An eight-date live read-only refresh measured 35 seconds; ownership waits,
+authentication and network conditions can add time. Tempo's separately accepted
+opportunity windows must also reflect any changed strict hours; its automatic
+planning check republishes those constraints before Booker can use newly
+permitted time. The following normal refresh replaces the previous forecast.
+
 Verification includes atomic saves, stale/invalid input, busy locks, simultaneous
 dispatchers, rapid and mid-run edits, off/failure/restart behavior, receipt and
 prepared-Save guards, desktop/calendar/assistant callers and phone revision

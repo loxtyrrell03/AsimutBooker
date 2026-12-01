@@ -40,10 +40,16 @@ def enabled(settings, practice_plan, args):
             'check_only', 'agenda_only')))
 
 
-def open_day(engine, page, day, today):
-    engine.open_practice_room_overview(page, today)
-    if day != today:
-        engine.navigate_to_day(page, (day-today).days, 0, base_date=today)
+def open_day(engine, page, day, today, *, current_day=None):
+    # Only the uninterrupted discovery loop supplies its verified position.
+    # Actions and agenda reads still reopen the canonical overview because
+    # those operations may leave the browser on another route or date.
+    if current_day is None:
+        engine.open_practice_room_overview(page, today)
+        current_day = today
+    if day != current_day:
+        engine.navigate_to_day(page, (day-today).days,
+            (current_day-today).days, base_date=today)
     engine.wait_for_practice_room_grid(page, day)
 
 
@@ -243,12 +249,14 @@ def run(engine, page, policy, settings, practice_plan, args, tracker, total_acti
         deadline = min(deadline, run_started + 660)
     disabled = engine.load_disabled_dates(settings)
     grids = {}
+    current_day = None
     for day in engine.booking_window_dates(now.date()):
         if engine.is_date_disabled(day, disabled) or (practice_plan.target_for(day) or 0) <= 0:
             continue
         operation_stage(f'Planning preferred practice across the week: {day:%a %d %b}â€¦')
-        open_day(engine, page, day, now.date())
+        open_day(engine, page, day, now.date(), current_day=current_day)
         grids[day] = engine.get_available_slots(page)
+        current_day = day
     attempts = set()
     declined_days = set()
     # The live quota is the hard aggregate boundary. This secondary action cap

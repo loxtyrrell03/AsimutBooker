@@ -53,7 +53,7 @@ class AdvanceRuntimeTests(unittest.TestCase):
         self.tracker = b.BookingTracker()
         self.quota(None, self.tracker, self.days)
 
-    def open(self, engine, page, day, today):
+    def open(self, engine, page, day, today, *, current_day=None):
         self.current_day = day
 
     def quota(self, page, tracker, days):
@@ -338,6 +338,44 @@ class AdvanceRuntimeTests(unittest.TestCase):
         self.assertEqual(len({call.args[2] for call in self.attempt.call_args_list}), len(self.days))
         self.assertEqual(self.events, [])
         self.assertEqual(self.details, [])
+
+
+class WeeklyNavigationTests(unittest.TestCase):
+    def test_week_opens_overview_once_and_walks_from_verified_previous_date(self):
+        engine = Mock()
+        today = date(2026, 12, 1)
+        previous = None
+        days = [today + timedelta(days=i) for i in range(8)]
+        for day in days:
+            runtime.open_day(engine, 'page', day, today, current_day=previous)
+            previous = day
+        engine.open_practice_room_overview.assert_called_once_with('page', today)
+        self.assertEqual(
+            [(call.args[1], call.args[2]) for call in engine.navigate_to_day.call_args_list],
+            [(i, i - 1) for i in range(1, 8)])
+        self.assertEqual([call.args[1] for call in engine.wait_for_practice_room_grid.call_args_list], days)
+
+    def test_skipped_days_and_independent_action_still_prove_the_exact_grid(self):
+        engine = Mock()
+        today = date(2026, 12, 1)
+        day = today + timedelta(days=4)
+        runtime.open_day(engine, 'page', day, today, current_day=today + timedelta(days=1))
+        engine.open_practice_room_overview.assert_not_called()
+        engine.navigate_to_day.assert_called_once_with('page', 4, 1, base_date=today)
+        engine.wait_for_practice_room_grid.assert_called_once_with('page', day)
+        # Action-time discovery starts independently after edits/agenda reads.
+        runtime.open_day(engine, 'page', day, today)
+        engine.open_practice_room_overview.assert_called_once_with('page', today)
+        self.assertEqual(engine.navigate_to_day.call_args.args, ('page', 4, 0))
+
+    def test_failed_navigation_does_not_read_or_accept_a_grid(self):
+        engine = Mock()
+        engine.navigate_to_day.side_effect = RuntimeError('wrong date')
+        today = date(2026, 12, 1)
+        with self.assertRaisesRegex(RuntimeError, 'wrong date'):
+            runtime.open_day(engine, 'page', today + timedelta(days=1), today, current_day=today)
+        engine.wait_for_practice_room_grid.assert_not_called()
+        engine.get_available_slots.assert_not_called()
 
 
 if __name__ == '__main__':
